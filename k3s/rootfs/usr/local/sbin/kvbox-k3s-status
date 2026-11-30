@@ -3,7 +3,7 @@
 # /etc/kvbox/image.json; the host runs it through kvbox-agent's "script" and passes the JSON on.
 #
 #   {"ready": true, "role": "server", "version": "v1.37.2+k3s1", "accepting": true, "podMtu": 1290,
-#    "ingress": true, "certificatesEndAt": "2027-11-24T10:00:00Z",
+#    "ingress": true, "dns": true, "certificatesEndAt": "2027-11-24T10:00:00Z",
 #    "nodes": [{"name": "prod-a1", "ready": true, "schedulable": true, "roles": [], "version": "v1.37.2+k3s1",
 #               "address": "172.30.0.12", "bootId": "5f2c…", "volumes": 2, "claims": ["default/data-pg-0", "default/cache"]}]}
 #
@@ -17,6 +17,8 @@
 #             host. A server says its own, and every box of its cluster was set up the same way
 # ingress     server only, absent while not accepting: Traefik is installed and has a pod available, so
 #             the cluster answers on ports 80 and 443
+# dns         (v0.1.12) server only, absent while not accepting: CoreDNS has a pod available, so names
+#             inside the cluster (Services, <name>.<slug>.kvbox) resolve from pods (kvbox #247)
 # certificatesEndAt   server only (v0.1.5), absent when none could be read: when the first of k3s's own
 #             certificates ends (the API's, the admin's a kubeconfig carries, the ones its parts talk
 #             to each other with). They last a year and k3s renews them only when it starts within 120
@@ -164,11 +166,15 @@ def nodes():
     return sorted(result, key=lambda n: n["name"])
 
 
-def ingress():
-    out = kubectl("-n", "kube-system", "get", "deployment", "traefik", "-o", "json")
+def available(deployment):
+    """A kube-system deployment has a pod available; False when it cannot be read."""
+    out = kubectl("-n", "kube-system", "get", "deployment", deployment, "-o", "json")
     if out is None:
         return False
-    return (json.loads(out).get("status", {}).get("availableReplicas") or 0) >= 1
+    try:
+        return (json.loads(out).get("status", {}).get("availableReplicas") or 0) >= 1
+    except ValueError:
+        return False
 
 
 def main():
@@ -188,7 +194,8 @@ def main():
             out["certificatesEndAt"] = ends
         out["accepting"] = (kubectl("get", "--raw", "/readyz") or "").strip() == "ok"
         if out["accepting"]:
-            out["ingress"] = ingress()
+            out["ingress"] = available("traefik")
+            out["dns"] = available("coredns")
             listed = nodes()
             if listed is not None:
                 out["nodes"] = listed
