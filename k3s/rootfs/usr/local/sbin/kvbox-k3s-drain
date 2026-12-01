@@ -22,7 +22,9 @@
 #         With "keep": true (v0.1.13) the node object is not deleted: the node stays in the cluster,
 #         cordoned and empty of everything but DaemonSet pods, until "uncordon".
 # state   done: the node object is gone, or (with "kept": true) a drain with keep moved every pod away
-#         and the node is still cordoned. idle: the node is there and nothing drains it.
+#         and the node is still cordoned. idle: the node is there and nothing drains it. When the API
+#         gives no answer the script fails (exit 1, the reason on stderr) and keeps what it knows: the
+#         caller asks again; it never reads that as idle.
 # delete  the node out of the cluster at once, nothing waited for (v0.1.2): a drain of it is stopped,
 #         the node object is deleted and the cluster makes its pods again elsewhere. For a node whose
 #         box is going whatever its pods say (a drain that will not end, a box that never joined).
@@ -77,8 +79,15 @@ def forget(node):
 
 
 def cordoned(node):
-    r = kubectl("get", "node", node, "-o", "jsonpath={.spec.unschedulable}", "--request-timeout=8s")
-    return r.returncode == 0 and r.stdout.strip() == "true"
+    """True or False as the API says; exits when the API gives no answer (an error, a timeout): that is not
+    "not cordoned", and taking it so would drop the kept marker of a node still drained and kept."""
+    try:
+        r = kubectl("get", "node", node, "-o", "jsonpath={.spec.unschedulable}", "--request-timeout=8s")
+    except subprocess.TimeoutExpired:
+        fail("the cluster's API does not answer (asking whether the node is cordoned timed out); ask again")
+    if r.returncode != 0:
+        fail(f"the cluster's API does not answer (asking whether the node is cordoned: {(r.stderr.strip().splitlines() or ['kubectl get failed'])[-1]}); ask again")
+    return r.stdout.strip() == "true"
 
 
 def draining(node):
