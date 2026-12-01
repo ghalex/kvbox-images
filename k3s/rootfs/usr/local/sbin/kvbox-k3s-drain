@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# kvbox-k3s-drain (kvbox #214): take a node out of the cluster before its box is removed. Named as
+# kvbox-k3s-drain (kvbox #214): take a node out of the cluster before its box is removed, or empty it
+# for a while and keep it (kvbox #225, v0.1.13: a node's box updated onto a new image). Named as
 # "drain" in /etc/kvbox/image.json; the host runs it on the cluster's server through kvbox-agent's
 # "script" with the input on stdin and passes the JSON on.
 #
@@ -7,21 +8,29 @@
 # the background (a transient systemd unit, kvbox-k3s-drain-<node>) and the caller asks again:
 #
 #   {"op": "start", "node": "prod-a1"}   ->   {"node": "prod-a1", "state": "draining"}
+#   {"op": "start", "node": "prod-a1", "keep": true}   ->   the same, and the node stays (v0.1.13)
 #   {"op": "state", "node": "prod-a1"}   ->   {"node": "prod-a1", "state": "draining" | "done" | "failed" | "idle",
-#                                              "error": "…"}   (error only with failed)
+#                                              "error": "…", "kept": true}   (error only with failed,
+#                                              kept only with done after a drain with keep)
 #   {"op": "delete", "node": "prod-a1"}  ->   {"node": "prod-a1", "state": "done"}
 #   {"op": "stop", "node": "prod-a1"}    ->   {"node": "prod-a1", "state": "idle" | "done"}
+#   {"op": "uncordon", "node": "prod-a1"} ->  {"node": "prod-a1", "state": "idle" | "done"}
 #
 # start   cordons the node, moves its pods away (DaemonSet pods stay, emptyDir data goes, a pod no
 #         controller owns is deleted) and then deletes the node object. A node the cluster does not
 #         know is "done" at once; one already draining stays "draining"; after "failed", start again.
-# state   done: the node object is gone. idle: the node is there and nothing drains it.
+#         With "keep": true (v0.1.13) the node object is not deleted: the node stays in the cluster,
+#         cordoned and empty of everything but DaemonSet pods, until "uncordon".
+# state   done: the node object is gone, or (with "kept": true) a drain with keep moved every pod away
+#         and the node is still cordoned. idle: the node is there and nothing drains it.
 # delete  the node out of the cluster at once, nothing waited for (v0.1.2): a drain of it is stopped,
 #         the node object is deleted and the cluster makes its pods again elsewhere. For a node whose
 #         box is going whatever its pods say (a drain that will not end, a box that never joined).
 # stop    a drain of the node given up (v0.1.3): its unit is stopped before it gets to delete the node,
 #         which stays in the cluster, cordoned (kubectl uncordon puts it back to work). For a caller
 #         whose wait ran out and who keeps the node.
+# uncordon  the node back to work (v0.1.13): a drain of it is stopped, the node marked schedulable
+#         again. "idle", or "done" for a node the cluster does not know. For the end of a drain with keep.
 #
 # What a node keeps on its own disk (local-path volumes, "volumes" in the status script) is not this
 # script's business: the caller decides whether such a node may go.
@@ -54,6 +63,24 @@ def error_file(node):
     return os.path.join(STATE_DIR, f"{node}.error")
 
 
+def kept_file(node):
+    """Written by a drain with keep once every pod is gone; removed by every other op on the node."""
+    return os.path.join(STATE_DIR, f"{node}.kept")
+
+
+def forget(node):
+    for path in (error_file(node), kept_file(node)):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def cordoned(node):
+    r = kubectl("get", "node", node, "-o", "jsonpath={.spec.unschedulable}", "--request-timeout=8s")
+    return r.returncode == 0 and r.stdout.strip() == "true"
+
+
 def draining(node):
     return subprocess.run(["systemctl", "is-active", "--quiet", unit(node)], timeout=10).returncode == 0
 
@@ -77,20 +104,23 @@ def state(node):
         with open(error_file(node), encoding="utf-8") as f:
             return {"node": node, "state": "failed", "error": f.read().strip()}
     except OSError:
-        return {"node": node, "state": "idle"}
+        pass
+    if os.path.exists(kept_file(node)):
+        if cordoned(node):
+            return {"node": node, "state": "done", "kept": True}
+        forget(node)  # put back to work by someone else since
+    return {"node": node, "state": "idle"}
 
 
-def start(node):
+def start(node, keep=False):
     if draining(node):
         return {"node": node, "state": "draining"}
     if not exists(node):
         return {"node": node, "state": "done"}
     os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
-    try:
-        os.remove(error_file(node))
-    except FileNotFoundError:
-        pass
-    r = subprocess.run(["systemd-run", "--quiet", "--collect", "--unit", unit(node), os.path.abspath(__file__), "--run", node],
+    forget(node)
+    command = [os.path.abspath(__file__), "--run", node, *(["--keep"] if keep else [])]
+    r = subprocess.run(["systemd-run", "--quiet", "--collect", "--unit", unit(node), *command],
                        capture_output=True, text=True, timeout=15)
     if r.returncode != 0 and not draining(node):
         fail(f"could not start the drain: {(r.stderr.strip().splitlines() or ['systemd-run failed'])[-1]}")
@@ -99,10 +129,7 @@ def start(node):
 
 def delete(node):
     subprocess.run(["systemctl", "stop", unit(node)], capture_output=True, timeout=30)
-    try:
-        os.remove(error_file(node))
-    except OSError:
-        pass
+    forget(node)
     if exists(node):
         r = kubectl("delete", "node", node, "--wait=false", "--request-timeout=15s")
         if r.returncode != 0 and "NotFound" not in r.stderr and "not found" not in r.stderr:
@@ -112,19 +139,28 @@ def delete(node):
 
 def stop(node):
     subprocess.run(["systemctl", "stop", unit(node)], capture_output=True, timeout=30)
-    try:
-        os.remove(error_file(node))
-    except OSError:
-        pass
+    forget(node)
     return {"node": node, "state": "idle" if exists(node) else "done"}
 
 
-def run(node):
-    """The background part: cordon, drain, delete the node. A failure is left in the error file."""
+def uncordon(node):
+    subprocess.run(["systemctl", "stop", unit(node)], capture_output=True, timeout=30)
+    forget(node)
+    if not exists(node):
+        return {"node": node, "state": "done"}
+    r = kubectl("uncordon", node, "--request-timeout=15s")
+    if r.returncode != 0:
+        fail(f"could not uncordon the node: {(r.stderr.strip().splitlines() or ['kubectl uncordon failed'])[-1]}")
+    return {"node": node, "state": "idle"}
+
+
+def run(node, keep=False):
+    """The background part: cordon, drain, delete the node (with keep: mark it kept instead). A failure is
+    left in the error file."""
     steps = (
         (("cordon", node), 30),
         (("drain", node, "--ignore-daemonsets", "--delete-emptydir-data", "--force", f"--timeout={DRAIN_TIMEOUT}"), 660),
-        (("delete", "node", node, "--timeout=60s"), 90),
+        *(() if keep else ((("delete", "node", node, "--timeout=60s"), 90),)),
     )
     for args, timeout in steps:
         try:
@@ -137,33 +173,40 @@ def run(node):
             with open(error_file(node), "w", encoding="utf-8") as f:
                 f.write(problem + "\n")
             sys.exit(1)
+    if keep:
+        os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+        with open(kept_file(node), "w", encoding="utf-8") as f:
+            f.write("drained\n")
 
 
 def valid(node):
     return isinstance(node, str) and re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", node) is not None
 
 
-OPS = {"start": start, "state": state, "delete": delete, "stop": stop}
+OPS = {"start": start, "state": state, "delete": delete, "stop": stop, "uncordon": uncordon}
 
 
 def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--run":
-        if not valid(sys.argv[2]):
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--run":
+        if not valid(sys.argv[2]) or sys.argv[3:] not in ([], ["--keep"]):
             fail("drain: not a node's name")
-        run(sys.argv[2])
+        run(sys.argv[2], keep=sys.argv[3:] == ["--keep"])
         return
     try:
         data = json.load(sys.stdin)
     except ValueError:
         data = None
     if not isinstance(data, dict) or data.get("op") not in OPS:
-        fail('drain needs {"op": "start" | "state" | "delete" | "stop", "node"}')
+        fail('drain needs {"op": "start" | "state" | "delete" | "stop" | "uncordon", "node", "keep"?}')
     node = data.get("node")
     if not valid(node):
         fail("drain needs the node's name")
+    keep = data.get("keep", False)
+    if not isinstance(keep, bool) or (keep and data["op"] != "start"):
+        fail('drain: "keep" is true or false, and only for "start"')
     if not os.path.exists(KUBECONFIG):
         fail("this box is not the cluster's server, or k3s has not started yet")
-    print(json.dumps(OPS[data["op"]](node)))
+    print(json.dumps(start(node, keep) if data["op"] == "start" else OPS[data["op"]](node)))
 
 
 main()

@@ -1,5 +1,6 @@
 {
   "autoHibernate": false,
+  "kubernetes": "1.37",
   "scripts": {
     "status": "/usr/local/sbin/kvbox-k3s-status",
     "kubeconfig": "/usr/local/sbin/kvbox-k3s-kubeconfig",

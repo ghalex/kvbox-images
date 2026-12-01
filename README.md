@@ -493,6 +493,7 @@ is what kvbox's managed Kubernetes is made of.
 ```json
 {
   "autoHibernate": false,
+  "kubernetes": "1.37",
   "scripts": {
     "status": "/usr/local/sbin/kvbox-k3s-status",
     "kubeconfig": "/usr/local/sbin/kvbox-k3s-kubeconfig",
@@ -501,6 +502,12 @@ is what kvbox's managed Kubernetes is made of.
   }
 }
 ```
+
+`kubernetes` (v0.1.13, kvbox #225) is the Kubernetes minor the image's k3s
+runs, `K3S_VERSION`'s major.minor: the host reports it with the image, so
+kvbox knows what a cluster would update onto before it starts one (Kubernetes
+moves one minor at a time). The build refuses an `image.json` that does not
+match the Dockerfile.
 
 Nothing runs until the box knows its part: `k3s.service` is skipped while
 `/etc/rancher/k3s/config.yaml` is missing. `kvbox-k3s-init.service` runs at
@@ -592,10 +599,11 @@ for the server.
 |---|---|---|
 | `status` | none | `{"ready", "role", "version", "accepting", "podMtu", "certificatesEndAt", "ingress", "dns", "nodes"}`; `podMtu` (v0.1.7): the largest packet this box's pods send, as flannel set it up at this boot, 1290 on a box set up by v0.1.7 or later and 1450 on one from before, absent until flannel is up; `certificatesEndAt` on a server (v0.1.5): when the first of k3s's own certificates ends (they last a year and are renewed only when k3s starts within 120 days of that); `ingress` (Traefik has a pod available), `dns` (CoreDNS has a pod available, v0.1.12) and `nodes` on a server whose API answers: `{"name", "ready", "schedulable", "roles", "version", "address", "bootId", "volumes", "claims"}` each, `volumes` the bound persistent volumes kept on that node's disk and `claims` their claims as `namespace/name` (v0.1.2), `bootId` the kubelet's boot id, new at every boot of the node (v0.1.5); `nodes` is absent when the nodes or their volumes could not be listed (v0.1.3) |
 | `kubeconfig` | `{"address", "port", "name"?}` | `{"kubeconfig"}`: the admin kubeconfig with the server set to that address and port; `name` renames the cluster, user and context (k3s calls them `default`) |
-| `drain` | `{"op": "start", "node"}` | `{"node", "state"}`; cordons the node, moves its pods away and deletes the node object, in the background (a drain outlasts a script): `draining`, or `done` for a node the cluster does not know |
-| `drain` | `{"op": "state", "node"}` | `{"node", "state", "error"?}`: `draining`, `done` (the node object is gone), `failed` with `error` (start again), `idle` |
+| `drain` | `{"op": "start", "node", "keep"?}` | `{"node", "state"}`; cordons the node, moves its pods away and deletes the node object, in the background (a drain outlasts a script): `draining`, or `done` for a node the cluster does not know. With `"keep": true` (v0.1.13, kvbox #225: a node's box updated onto a new image) the node object is not deleted: it stays in the cluster, cordoned, until `uncordon`. An image before v0.1.13 ignores `keep` and deletes the node |
+| `drain` | `{"op": "state", "node"}` | `{"node", "state", "error"?, "kept"?}`: `draining`, `done` (the node object is gone, or with `"kept": true` a drain with keep moved every pod away and the node is still cordoned), `failed` with `error` (start again), `idle` |
 | `drain` | `{"op": "delete", "node"}` | `{"node", "state": "done"}`; the node out of the cluster at once, nothing waited for (v0.1.2): a drain of it is stopped and the node object deleted, for a node whose box goes whatever its pods say |
 | `drain` | `{"op": "stop", "node"}` | `{"node", "state"}`: a drain given up (v0.1.3): its unit stopped before it deletes the node, which stays cordoned (`idle`, or `done` when the cluster no longer knows it) |
+| `drain` | `{"op": "uncordon", "node"}` | `{"node", "state"}`: the node back to work (v0.1.13), the end of a drain with keep: a drain of it is stopped and the node marked schedulable again (`idle`, or `done` when the cluster does not know it) |
 | `rotate` | server: `{"token", "agentToken"}` | `{"rotated": true, "role": "server"}` (v0.1.5): the server's token replaced (`k3s token rotate`), both tokens written to `config.yaml`, new certificate authorities stored (`k3s certificate rotate-ca --force`). Nothing takes effect before k3s starts again: the caller restarts the box. Every certificate from before, a saved kubeconfig's included, then stops being believed. Service account tokens are not touched. Safe to ask again after a failure. From v0.1.9 the authorities are stored with the token from before (the running k3s asks for the old one until it starts again; kept as `server/token.before-rotate` meanwhile): before that the second step was always refused, and rotate never worked. From v0.1.10 a marker (`/var/lib/kvbox/k3s-rotated`) has `kvbox-k3s-after-rotate.service` start kube-system's deployments again once at the server's next start, when `kube-root-ca.crt` carries the new authority: before that CoreDNS kept the old one and no name inside the cluster resolved after a rotate. From v0.1.11 the agents' new token is written into `server/cred/passwd` before the server's token is replaced, so k3s's copy of that file in its datastore holds it: before that the first start after a rotate changed the file alone and the next start refused to run (`passwd newer than datastore`), so a rotated cluster lost its server at its next restart |
 | `rotate` | agent: `{"token"}` | `{"rotated": true, "role": "agent"}`: the token it joins with at its next start |
 

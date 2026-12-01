@@ -10,7 +10,8 @@
 FROM kvbox-base:local
 
 # A new version: change it and the four checksums (sha256sum-amd64.txt and sha256sum-arm64.txt of the
-# release: the lines for k3s / k3s-arm64 and k3s-airgap-images-<arch>.tar.zst).
+# release: the lines for k3s / k3s-arm64 and k3s-airgap-images-<arch>.tar.zst), and for a new minor
+# "kubernetes" in rootfs/etc/kvbox/image.json too (the build refuses one that does not match).
 ARG K3S_VERSION=v1.37.2+k3s1
 ARG K3S_SHA256_X86_64=265b3ee6a3198ef14033c63ef46cbb32370d83795199fb6d1b01f21575eddbda
 ARG K3S_SHA256_ARM64=a779ccf1e5e2e33a62f5a29c2f1c0bbf99431e100579d4c10f0aa0742a6aa84b
@@ -43,4 +44,7 @@ RUN chmod 0755 /usr/local/sbin/kvbox-k3s-init /usr/local/sbin/kvbox-k3s-mounts /
        /etc/sysctl.d/60-kvbox-k3s.conf \
     # The public API port's forwarder and what kvbox-k3s-rotate makes certificate authorities with.
     && test -x /usr/lib/systemd/systemd-socket-proxyd && command -v openssl >/dev/null \
+    # image.json's "kubernetes" (what kvbox reads before it updates a cluster) is K3S_VERSION's major.minor.
+    && want="$(printf '%s' "$K3S_VERSION" | sed -E 's/^v([0-9]+\.[0-9]+)\..*/\1/')" \
+    && python3 -c 'import json,sys; k=json.load(open("/etc/kvbox/image.json")).get("kubernetes"); sys.exit(0 if k == sys.argv[1] else f"image.json says kubernetes {k!r}, K3S_VERSION is {sys.argv[1]}")' "$want" \
     && systemctl enable k3s.service kvbox-k3s-init.service kvbox-k3s-after-rotate.service
