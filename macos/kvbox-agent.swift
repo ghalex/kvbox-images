@@ -20,6 +20,7 @@
 // Every other op of the Linux agent is refused as unknown, which the host reads as "this image cannot".
 //
 // Runs as root from /Library/LaunchDaemons/sh.kvbox.agent.plist: only root may listen on a vsock port below 1024.
+// At start it turns sleep off for good.
 import Darwin
 import Foundation
 
@@ -228,6 +229,8 @@ func listen() -> Int32 {
 }
 
 signal(SIGPIPE, SIG_IGN)
+// A box never sleeps: nobody is at its screen, and a sleeping Mac drops its network and the host's channel.
+do { try run("/usr/bin/pmset", ["-a", "sleep", "0", "disksleep", "0", "displaysleep", "0"]) } catch { log("pmset: \(error)") }
 let server = listen()
 log("listening on vsock port \(port)")
 while true {
