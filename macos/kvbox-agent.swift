@@ -4,6 +4,9 @@
 //
 //   {"op": "ping"}                      -> {"ok": true, "name": "<hostname>"}
 //   {"op": "hostname", "name": "box2"}  -> {"ok": true}
+//   {"op": "identity", "name": "box2", "ip": "172.30.0.21", "prefixLen": 28, "gateway": "172.30.0.17",
+//    "mac": "06:00:AC:1E:00:15", "time": 1760000000}
+//                                       -> {"ok": true}
 //   {"op": "authorizedKeys", "lines": ["ssh-ed25519 AAAA… host", "cert-authority,… AAAA…"]}
 //                                       -> {"ok": true, "lines": 2}
 //   {"op": "stats"}                     -> {"ok": true, "load": [0.12, 0.08, 0.01], "cpus": 4,
@@ -13,7 +16,9 @@
 //   {"op": "growDisk"}                  -> {"ok": true, "diskTotalBytes": 107000000000}
 //   {"op": "poweroff"}                  -> {"ok": true}   (the guest shuts down right after the answer)
 //
-// "hostname" is a box's name, given at each boot: a box's disk is a clone of its image's, and a clone keeps the
+// "identity" is what a box restored from its saved state gets (a wake): the clock, stopped when it was saved, is set
+// to the host's, and the name to the box's. The address and network card are the box's own already (vmnet reserves
+// the address for its card), so they are taken and left alone. "hostname" is a box's name, given at each boot: a box's disk is a clone of its image's, and a clone keeps the
 // name of what it was cloned from. "growDisk" grows the APFS container holding / into the whole disk, after the
 // host grew the disk file (a size's disk, or a rescale): macOS never does it by itself. "poweroff" is a clean
 // shutdown: the framework's own stop request is the power button, whose dialog nobody answers on a headless VM.
@@ -70,6 +75,12 @@ func setHostname(_ name: Any?) throws {
     for key in ["HostName", "LocalHostName", "ComputerName"] {
         try run("/usr/sbin/scutil", ["--set", key, name])
     }
+}
+
+/** The clock, to the second the host gave (a restored guest's stopped when its state was saved). */
+func setClock(_ unixSeconds: Double) throws {
+    var tv = timeval(tv_sec: Int(unixSeconds), tv_usec: Int32((unixSeconds - floor(unixSeconds)) * 1_000_000))
+    guard settimeofday(&tv, nil) == 0 else { throw AgentError(description: "cannot set the clock: \(String(cString: strerror(errno)))") }
 }
 
 func setAuthorizedKeys(_ value: Any?) throws -> Int {
@@ -156,6 +167,11 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     case "hostname":
         try setHostname(req["name"])
         log("now \(req["name"] as! String)")
+        return ["ok": true]
+    case "identity":
+        if let name = req["name"] as? String, name != hostname() { try setHostname(name) }
+        if let time = req["time"] as? Double { try setClock(time) }
+        log("restored as \(req["name"] as? String ?? hostname())")
         return ["ok": true]
     case "authorizedKeys":
         let n = try setAuthorizedKeys(req["lines"])

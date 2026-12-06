@@ -4,7 +4,8 @@
 //   kvbox-image install <dir> [--ipsw <file>]
 //       installs macOS into <dir> (disk.img, aux.img, hardware-model, machine-id) from Apple's restore image: the
 //       given file, downloaded into it first when it does not exist, or the newest this Mac supports downloaded
-//       into <dir>/restore.ipsw and removed after. Writes <dir>/image.json with the macOS version and build.
+//       into <dir>/restore.ipsw and removed after. Writes <dir>/image.json with the macOS version and build, and
+//       autoHibernate false.
 //   kvbox-image drop-recovery <disk.img>
 //       takes macOS's recovery partition out of both copies of the disk's GPT (decision "A macOS image has no
 //       recovery partition…"): it sits after the main container, so nothing could grow past it, and SIP refuses
@@ -95,7 +96,8 @@ func install(_ dir: URL, ipsw given: URL?) async {
     watch.invalidate()
     if given == nil { try? fm.removeItem(at: ipsw) }
 
-    let manifest: [String: Any] = ["macos": version, "build": image.buildVersion]
+    // A Mac box never auto-hibernates: idle is read from traffic counters a Mac host does not have yet.
+    let manifest: [String: Any] = ["macos": version, "build": image.buildVersion, "autoHibernate": false]
     do {
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
             .write(to: dir.appendingPathComponent("image.json"))
