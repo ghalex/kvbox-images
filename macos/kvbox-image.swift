@@ -1,5 +1,5 @@
 // kvbox-image (kvbox #253): the host-side steps of making a macOS image, used by make-image.sh. Needs the
-// virtualization entitlement (build.sh signs it with kvbox-image.entitlements), for the install.
+// virtualization entitlement (build.sh signs it with kvbox-image.entitlements), for the install and the run.
 //
 //   kvbox-image install <dir> [--ipsw <file>]
 //       installs macOS into <dir> (disk.img, aux.img, hardware-model, machine-id) from Apple's restore image: the
@@ -14,6 +14,9 @@
 //       writes <users dir>/<name>.plist, a local user as opendirectoryd keeps one (staff, zsh, /Users/<name>),
 //       with a random password nobody knows (never printed or kept: sshd's PAM account check refuses an account
 //       with none, even with a good key) and its account policy record. Prints the user's generated UID.
+//   kvbox-image run <dir> --vsock <socket> [--mac <aa:bb:..>] [--cpus <n>] [--memory-mib <n>]
+//   kvbox-image agent <socket> '<json>'
+//       boot an installed VM with no window, and speak to the kvbox-agent inside it: kvbox-image-run.swift.
 import CommonCrypto
 import Foundation
 import Virtualization
@@ -26,7 +29,8 @@ func fail(_ message: String) -> Never {
 
 // MARK: install
 
-let diskBytes: UInt64 = 64 << 30
+/// macOS with Xcode, the simulator runtime and Homebrew fills about 50 GB of it; a box's disk is a clone, never smaller.
+let diskBytes: UInt64 = 128 << 30
 
 @MainActor
 func install(_ dir: URL, ipsw given: URL?) async {
@@ -208,20 +212,32 @@ func user(_ dir: String, name: String, uid: String) {
 
 // MARK: main
 
-let args = Array(CommandLine.arguments.dropFirst())
-switch args.first {
-case "install" where args.count == 2 || (args.count == 4 && args[2] == "--ipsw"):
-    let dir = URL(fileURLWithPath: args[1])
-    let ipsw = args.count == 4 ? URL(fileURLWithPath: args[3]) : nil
-    Task { @MainActor in
-        await install(dir, ipsw: ipsw)
-        exit(0)
+@main
+enum KvboxImage {
+    static func main() {
+        let args = Array(CommandLine.arguments.dropFirst())
+        switch args.first {
+        case "install" where args.count == 2 || (args.count == 4 && args[2] == "--ipsw"):
+            let dir = URL(fileURLWithPath: args[1])
+            let ipsw = args.count == 4 ? URL(fileURLWithPath: args[3]) : nil
+            Task { @MainActor in
+                await install(dir, ipsw: ipsw)
+                exit(0)
+            }
+            RunLoop.main.run()
+        case "drop-recovery" where args.count == 2:
+            dropRecovery(args[1])
+        case "user" where args.count == 4:
+            user(args[1], name: args[2], uid: args[3])
+        case "run" where args.count >= 2:
+            let spec = parseRun(Array(args.dropFirst()))
+            signal(SIGPIPE, SIG_IGN)
+            MainActor.assumeIsolated { run(spec) }
+            dispatchMain()
+        case "agent" where args.count == 3:
+            agent(args[1], request: args[2])
+        default:
+            fail("usage: kvbox-image install <dir> [--ipsw <file>] | drop-recovery <disk.img> | user <users dir> <name> <uid> | run <dir> --vsock <socket> [--mac <address>] [--cpus <n>] [--memory-mib <n>] | agent <socket> '<json>'")
+        }
     }
-    RunLoop.main.run()
-case "drop-recovery" where args.count == 2:
-    dropRecovery(args[1])
-case "user" where args.count == 4:
-    user(args[1], name: args[2], uid: args[3])
-default:
-    fail("usage: kvbox-image install <dir> [--ipsw <file>] | drop-recovery <disk.img> | user <users dir> <name> <uid>")
 }

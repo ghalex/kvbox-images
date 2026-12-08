@@ -3,7 +3,7 @@
 Guest images and the guest kernel for [kvbox](https://github.com/ghalex/kvbox),
 self-hosted Firecracker microVMs. Each directory is one recipe; the builds are
 published as GitHub releases of this repo and downloaded by kvbox's
-`install-server.sh`.
+`install-server.sh` (all but `macos/`, which each Mac host builds itself).
 
 | Image | Release tag | Contents |
 |---|---|---|
@@ -17,6 +17,7 @@ published as GitHub releases of this repo and downloaded by kvbox's
 | `android/` | `android-vX.Y.Z` | Everything in `base` plus Java 17, Maven, the Android SDK's command-line tools, platform-tools (adb) and build-tools, Appium with the UiAutomator2 driver; Android itself runs as a [Redroid](https://github.com/remote-android/redroid-doc) container started at boot. Boots the android kernel (see [The android image](#the-android-image)) |
 | `kernel/` | `kernel-vX.Y.Z-N` | Linux 6.1 LTS (`X.Y.Z`) with Firecracker's CI config plus `kernel/kvbox.config`; `N` is the recipe revision |
 | `kernel-android/` | `kernel-android-vX.Y.Z-N` | The same kernel plus `kernel/android.config` (binder); booted only by boxes of an image that asks for it |
+| `macos/` | none: each Mac host builds its own | macOS for a Mac host's boxes (Apple's Virtualization.framework, not Firecracker): sshd (key-only), user `kvbox` with passwordless sudo, Xcode with its licence accepted, the iOS simulator runtime, Homebrew (see [The macOS image](#the-macos-image)) |
 
 ## Integrations
 
@@ -685,6 +686,66 @@ kvbox exec phone -- 'adb install app.apk'    # then point Appium at udid localho
 ```
 
 Give the box room: the Redroid image and Android's data live on its disk.
+
+## The macOS image
+
+`macos/` (kvbox issues #253 and #266) is the image of a Mac host's boxes. No
+build of it is published: a macOS disk is tens of GB and Apple's licence does
+not let it be handed around, so each Mac host makes its own, once, from
+Apple's restore image and from the Xcode installed on that Mac:
+
+```
+macos/make-image.sh <images dir> [restore.ipsw]
+```
+
+It needs Apple silicon, macOS 14 or later and Xcode on the Mac (the whole of
+it, not only the Command Line Tools); without Xcode it stops before anything
+is downloaded. Xcode is copied from the Mac, never downloaded, so no Apple ID
+is asked for. What it does, in about 20 minutes on a fast line (17 GB of
+simulator runtime are downloaded) plus the restore image's 19 GB download:
+
+1. `kvbox-image install` installs macOS into a VM with a 128 GiB disk, and
+   `kvbox-image drop-recovery` takes out the recovery partition, so a box's
+   disk can grow.
+2. `setup-disk.sh`, the one step that asks for sudo, writes first setup onto
+   the disk without booting it: the user `kvbox` (sudo without a password, no
+   password anyone knows), Remote Login on, and `kvbox-agent` as a
+   LaunchDaemon.
+3. `provision.sh` boots the VM once, with no window, and reaches it as kvbox
+   reaches a box: the agent is given an SSH key made for the build. It copies
+   the Mac's Xcode to `/Applications/Xcode.app` (with
+   `/Applications/Xcode_<version>.app` linked to it), accepts its licence,
+   installs its first-launch components and the iOS simulator runtime
+   (`xcodebuild -downloadPlatform iOS`), and installs Homebrew in
+   `/opt/homebrew`, on `kvbox`'s PATH in every shell. `xcode-select -p` is
+   Xcode's. Then it takes out what the boot left (the build's key, the SSH
+   host keys, the names and network settings macOS gave the VM, logs,
+   histories, the installers' downloads) and powers the VM off. The VM needs
+   the internet for the simulator runtime and Homebrew; the step says so when
+   it has none.
+
+The result is `<images dir>/macos-<macOS version>-xcode<Xcode version>.vm/`:
+`disk.img`, `aux.img`, `hardware-model` and `image.json`, about 46 GB on the
+Mac's disk. A box is an APFS clone of it with a machine identity and a network
+card of its own, so it takes room only for what it changes.
+
+```json
+{
+  "autoHibernate": false,
+  "build": "26B131",
+  "diskGib": 128,
+  "homebrew": "7.0.20",
+  "iosSimulator": "27.2",
+  "macos": "27.2.1",
+  "xcode": "27.2",
+  "xcodeBuild": "27B52"
+}
+```
+
+`kvbox-agent` (`macos/kvbox-agent.swift`) is the host's channel into a box, on
+vsock port 52 with the protocol of the Linux agent: at each boot it is told
+the box's name and its `authorized_keys` lines, and it answers `stats`,
+`growDisk` and `poweroff`.
 
 ## Build
 
