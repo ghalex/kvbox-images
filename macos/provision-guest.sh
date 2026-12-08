@@ -4,7 +4,7 @@
 #   online     checks the VM reaches the internet, which the simulator's and Homebrew's downloads need
 #   unpack     Xcode from the host, a `ditto -c` archive on stdin, into /Applications/Xcode.app
 #   xcode      checks its signature, makes it the active developer directory, accepts the licence, installs the
-#              first-launch components, and links /Applications/Xcode_<version>.app to it (CI scripts look for
+#              first-launch components, sets the time zone to GMT, and links /Applications/Xcode_<version>.app to it (CI scripts look for
 #              that name first)
 #   simulator  the iOS simulator runtime of this Xcode, downloaded from Apple
 #   homebrew   Homebrew in /opt/homebrew, on kvbox's PATH in every shell, with Xcode the developer directory
@@ -40,6 +40,10 @@ xcode() {
   sudo xcode-select -s "$DEVELOPER"
   sudo xcodebuild -license accept
   sudo xcodebuild -runFirstLaunch
+  # macOS installs with the Pacific time zone. A box's is GMT, as a Linux box's is (systemsetup has no "UTC",
+  # and says an error -99 that means nothing when no one is logged in).
+  sudo systemsetup -settimezone GMT 2>&1 | grep -v 'Error:-99' || true
+  [ "$(readlink /etc/localtime)" = /var/db/timezone/zoneinfo/GMT ]
   local version
   version=$(xcodebuild -version | awk '/^Xcode/ {print $2}')
   sudo ln -sfn Xcode.app "/Applications/Xcode_$version.app"
