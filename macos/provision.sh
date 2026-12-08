@@ -9,7 +9,7 @@
 # The guest is reached as a box is: its kvbox-agent, over vsock, is given an SSH key made for this build, and the
 # rest is SSH to the address this Mac's DHCP gave the VM's network card. About 10 minutes on a fast line: most of
 # it is the simulator's 17 GB download. What the installers say goes to <work dir>/provision.log, which is kept
-# when a step fails.
+# when a step fails (make-image.sh then moves it to $KVBOX_BUILD_LOG).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 2 ] || { echo "usage: provision.sh <work dir> <Xcode.app of this Mac>" >&2; exit 2; }
@@ -26,7 +26,7 @@ finish() {
   set +e           # nothing below may end this before the VM is off: a log with no line in it fails its grep
   exec 1>&3 2>&4   # a step that failed had both going to the log
   if [ $status -ne 0 ]; then
-    echo "Setting up the image stopped while $doing. The last the step said (all of it is in $PWD/$LOG):" >&2
+    echo "Setting up the image stopped while $doing. The last the step said (all of it is in ${KVBOX_BUILD_LOG:-$PWD/$LOG}):" >&2
     tr '\r' '\n' < "$LOG" | grep -v '^[[:space:]]*$' | tail -3 | sed 's/^/  /' >&2
   fi
   if [ -n "$vm_pid" ] && kill -0 "$vm_pid" 2>/dev/null; then

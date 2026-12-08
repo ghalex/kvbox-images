@@ -13,6 +13,9 @@
 #   ./make-image.sh <images dir> [restore.ipsw]
 #       a restore image that exists is used (and kept); one named that does not exist is downloaded there and
 #       kept; none named: the newest this Mac supports, downloaded for this build and removed after
+# A build that fails removes what it made (tens of GB, with the build's SSH key in it). It keeps two things in
+# <images dir> for the next run: the restore image it downloaded (.macos-restore.ipsw, used and then removed by the
+# next build that names none) and the log of the step that failed (macos-build-failed.log).
 # Needs Apple silicon, macOS 14 or later, and Xcode installed on this Mac (the whole of it, not only the Command
 # Line Tools): it is what the image gets, and nothing else can stand in for it.
 set -euo pipefail
@@ -32,9 +35,34 @@ if [ "$XCODE" = "$developer" ] || [ ! -f "$XCODE/Contents/version.plist" ]; then
 fi
 
 mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+kept_ipsw=$OUT/.macos-restore.ipsw      # a restore image a failed build downloaded
+export KVBOX_BUILD_LOG=$OUT/macos-build-failed.log
+reused=""
+if [ -z "$IPSW" ] && [ -f "$kept_ipsw" ]; then
+  echo "Using the restore image an earlier build downloaded ($kept_ipsw)"
+  IPSW=$kept_ipsw
+  reused=1
+fi
 work=$(mktemp -d "$OUT/.macos-build.XXXX")   # beside the result: moving it in place is a rename
 done_ok=""
-trap '[ -n "$done_ok" ] || echo "The build failed; what it made is left in $work" >&2' EXIT
+finish() {
+  [ -z "$done_ok" ] || return 0
+  set +e
+  echo "The build failed." >&2
+  if [ -f "$work/vm/restore.ipsw" ] && mv "$work/vm/restore.ipsw" "$kept_ipsw"; then
+    echo "The restore image it downloaded is kept for the next run: $kept_ipsw" >&2
+  fi
+  if [ -s "$work/provision.log" ] && mv "$work/provision.log" "$KVBOX_BUILD_LOG"; then
+    echo "The log of the step that failed: $KVBOX_BUILD_LOG" >&2
+  fi
+  if rm -rf "$work" 2>/dev/null; then
+    echo "What it made was removed." >&2
+  else
+    echo "What it made could not be removed; remove it by hand: $work" >&2
+  fi
+}
+trap finish EXIT
 
 "$HERE/build.sh" "$work" >/dev/null
 if [ -n "$IPSW" ]; then
@@ -55,4 +83,6 @@ mv "$work/vm" "$dest"
 rm "$work/kvbox-agent" "$work/kvbox-image"
 rmdir "$work"
 done_ok=1
+[ -z "$reused" ] || rm -f "$kept_ipsw"
+rm -f "$KVBOX_BUILD_LOG"
 echo "The macOS image is $dest"
