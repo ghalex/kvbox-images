@@ -33,6 +33,7 @@ if [ "$XCODE" = "$developer" ] || [ ! -f "$XCODE/Contents/version.plist" ]; then
   echo "With Xcode installed already, make it the one this Mac uses first: sudo xcode-select -s /Applications/Xcode.app" >&2
   exit 1
 fi
+xcode_host=$(plutil -extract CFBundleShortVersionString raw "$XCODE/Contents/version.plist")
 
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -70,6 +71,9 @@ if [ -n "$IPSW" ]; then
 else
   "$work/kvbox-image" install "$work/vm"
 fi
+# The image's name is known from here on: say that it exists before the rest of the build, not after it.
+dest=$OUT/macos-$(plutil -extract macos raw "$work/vm/image.json")-xcode$xcode_host.vm
+[ ! -e "$dest" ] || { echo "$dest exists already; remove it first to build it again" >&2; exit 1; }
 "$work/kvbox-image" drop-recovery "$work/vm/disk.img"
 echo "Setting up the VM's disk (sudo)"
 sudo "$HERE/setup-disk.sh" "$work/vm" "$work"
