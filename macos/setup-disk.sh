@@ -7,7 +7,8 @@
 #     password nobody knows, sudo without one, no SSH key (kvbox-agent writes the box's keys at each boot)
 #   - Remote Login on (sshd out of launchd's disabled list)
 #   - kvbox-agent as a root LaunchDaemon (only root may listen on vsock 52)
-# The VM never boots before it is an image, so it has no SSH host keys, logs or history: each box makes its own.
+# The VM has never booted here. It boots once after this, for provision.sh to install Xcode and Homebrew, which then
+# takes out the SSH host keys, logs and history of that boot: each box makes its own.
 #   sudo ./setup-disk.sh <vm dir> <dir holding kvbox-agent and kvbox-image>
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "setup-disk.sh must run as root (sudo)" >&2; exit 1; }
