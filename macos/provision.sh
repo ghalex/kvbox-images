@@ -23,6 +23,7 @@ vm_pid=""
 exec 3>&1 4>&2
 finish() {
   local status=$?
+  set +e           # nothing below may end this before the VM is off: a log with no line in it fails its grep
   exec 1>&3 2>&4   # a step that failed had both going to the log
   if [ $status -ne 0 ]; then
     echo "Setting up the image stopped while $doing. The last the step said (all of it is in $PWD/$LOG):" >&2
