@@ -60,10 +60,12 @@ guest() {
 step() { guest "/tmp/kvbox-provision.sh $1" < /dev/null >> "$LOG" 2>&1; }
 
 # The address this Mac's DHCP server gave the card: /var/db/dhcpd_leases writes a MAC's bytes without leading zeros.
+# No such file yet (a Mac that never ran a VM) is "no address yet": the caller asks again.
 lease_of() {
   local short
+  [ -r /var/db/dhcpd_leases ] || return 0
   short=$(echo "$1" | sed -e 's/^0//' -e 's/:0/:/g')
-  awk -F= -v hw="1,$short" '$1 ~ /ip_address/ {ip=$2} $1 ~ /hw_address/ && $2 == hw {print ip; exit}' /var/db/dhcpd_leases 2>/dev/null
+  awk -F= -v hw="1,$short" '$1 ~ /ip_address/ {ip=$2} $1 ~ /hw_address/ && $2 == hw {print ip; exit}' /var/db/dhcpd_leases 2>/dev/null || true
 }
 
 xcode_version=$(plutil -extract CFBundleShortVersionString raw "$XCODE/Contents/version.plist")
