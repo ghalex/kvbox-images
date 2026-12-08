@@ -26,7 +26,8 @@ func fail(_ message: String) -> Never {
 
 // MARK: install
 
-let diskBytes: UInt64 = 64 << 30
+/// macOS with Xcode, the simulator runtime and Homebrew fills about 50 GB of it; a box's disk is a clone, never smaller.
+let diskBytes: UInt64 = 128 << 30
 
 @MainActor
 func install(_ dir: URL, ipsw given: URL?) async {

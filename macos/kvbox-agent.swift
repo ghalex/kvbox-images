@@ -11,9 +11,9 @@
 //                                       -> {"ok": true, "lines": 2}
 //   {"op": "stats"}                     -> {"ok": true, "load": [0.12, 0.08, 0.01], "cpus": 4,
 //                                           "memTotalMib": 8192, "memUsedMib": 2100,
-//                                           "diskTotalBytes": 68000000000, "diskUsedBytes": 21000000000,
+//                                           "diskTotalBytes": 137000000000, "diskUsedBytes": 59000000000,
 //                                           "uptimeSec": 5321}
-//   {"op": "growDisk"}                  -> {"ok": true, "diskTotalBytes": 107000000000}
+//   {"op": "growDisk"}                  -> {"ok": true, "diskTotalBytes": 274000000000}
 //   {"op": "poweroff"}                  -> {"ok": true}   (the guest shuts down right after the answer)
 //
 // "identity" is what a box restored from its saved state gets (a wake): the clock, stopped when it was saved, is set
@@ -145,7 +145,7 @@ func stats() -> [String: Any] {
 
 /// Grows the APFS container that holds / into the free space after it (0: as large as it can be). The disk's
 /// partition table still ends where the disk ended before the host grew it, so it is mended first (repairDisk asks
-/// y/N). The image has no recovery partition after the container (macos/drop-recovery.swift), or nothing could grow.
+/// y/N). The image has no recovery partition after the container (kvbox-image drop-recovery), or nothing could grow.
 func growDisk() throws -> UInt64 {
     try run("/usr/sbin/diskutil", ["repairDisk", "disk0"], input: "y\n")
     let info = try run("/usr/sbin/diskutil", ["info", "-plist", "/"])
