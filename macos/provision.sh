@@ -53,8 +53,9 @@ wait_for_end() {
 agent() { ./kvbox-image agent agent.sock "$1" >> "$LOG" 2>&1; }
 
 guest_ip=""
+# Nothing of the operator's own SSH settings: -F /dev/null.
 guest() {
-  ssh -i build-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no \
+  ssh -F /dev/null -i build-key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no \
     -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=30 "kvbox@$guest_ip" "$@"
 }
 # One step of provision-guest.sh; what it says goes to the log.
@@ -97,7 +98,7 @@ doing="reaching the VM over SSH"
 agent "{\"op\":\"authorizedKeys\",\"lines\":[\"$(cat build-key.pub)\"]}"
 for _ in $(seq 1 60); do
   guest_ip=$(lease_of "$mac")
-  if [ -n "$guest_ip" ] && guest true 2>> "$LOG"; then break; fi
+  if [ -n "$guest_ip" ] && guest true < /dev/null 2>> "$LOG"; then break; fi
   guest_ip=""
   sleep 2
 done
