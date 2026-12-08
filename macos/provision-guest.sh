@@ -47,9 +47,10 @@ xcode() {
 
 simulator() {
   # xcodebuild ends well also when Apple's list of downloads did not answer ("No downloadable was found"), so the
-  # proof is the runtime being listed: asked for again, for up to five minutes.
+  # proof is the runtime being listed. Three tries at most: one that fails late has downloaded up to 17 GB.
   local try
-  for try in 1 2 3 4 5 6 7 8 9 10; do
+  for try in 1 2 3; do
+    if xcrun simctl list runtimes | grep -q '^iOS '; then return 0; fi
     xcodebuild -downloadPlatform iOS || true
     if xcrun simctl list runtimes | grep -q '^iOS '; then return 0; fi
     sleep 30
