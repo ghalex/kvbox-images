@@ -14,8 +14,8 @@
 #       a restore image that exists is used (and kept); one named that does not exist is downloaded there and
 #       kept; none named: the newest this Mac supports, downloaded for this build and removed after
 # A build that fails removes what it made (tens of GB, with the build's SSH key in it). It keeps two things in
-# <images dir> for the next run: the restore image it downloaded (.macos-restore.ipsw, used and then removed by the
-# next build that names none) and the log of the step that failed (macos-build-failed.log).
+# <images dir> for the next run: the restore image it downloaded, when it failed while installing macOS from it
+# (.macos-restore.ipsw, used and then removed by the next build that names none) and the log of the step that failed (macos-build-failed.log).
 # Needs Apple silicon, macOS 14 or later, and Xcode installed on this Mac (the whole of it, not only the Command
 # Line Tools): it is what the image gets, and nothing else can stand in for it.
 set -euo pipefail
@@ -35,6 +35,12 @@ if [ "$XCODE" = "$developer" ] || [ ! -f "$XCODE/Contents/version.plist" ]; then
 fi
 xcode_host=$(plutil -extract CFBundleShortVersionString raw "$XCODE/Contents/version.plist")
 
+# The one root step comes about ten minutes in. The password is asked for now, so the build then runs by itself.
+echo "This build needs sudo once, to set up the image's disk. It asks now, so it can run unattended after."
+sudo -v
+( while sleep 50; do sudo -n -v 2>/dev/null || exit 0; done ) &
+keep_sudo=$!
+
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 kept_ipsw=$OUT/.macos-restore.ipsw      # a restore image a failed build downloaded
@@ -48,6 +54,7 @@ fi
 work=$(mktemp -d "$OUT/.macos-build.XXXX")   # beside the result: moving it in place is a rename
 done_ok=""
 finish() {
+  kill "$keep_sudo" 2>/dev/null || true
   [ -z "$done_ok" ] || return 0
   set +e
   echo "The build failed." >&2
@@ -77,6 +84,7 @@ dest=$OUT/macos-$(plutil -extract macos raw "$work/vm/image.json")-xcode$xcode_h
 "$work/kvbox-image" drop-recovery "$work/vm/disk.img"
 echo "Setting up the VM's disk (sudo)"
 sudo "$HERE/setup-disk.sh" "$work/vm" "$work"
+kill "$keep_sudo" 2>/dev/null || true
 "$HERE/provision.sh" "$work" "$XCODE"
 
 macos=$(plutil -extract macos raw "$work/vm/image.json")
