@@ -2,7 +2,9 @@
 // agent in base/rootfs/usr/local/sbin/kvbox-agent and speaking the same protocol. One JSON object per line, one
 // request per connection, answered {"ok": true, ...} or {"ok": false, "error": "..."}:
 //
-//   {"op": "ping"}                      -> {"ok": true, "name": "<hostname>"}
+//   {"op": "ping"}                      -> {"ok": true, "name": "<hostname>", "build": "<sha256 of this agent>"}
+//   {"op": "update", "build": "…", "program": "<base64>"}
+//                                       -> {"ok": true}   (the agent is replaced and starts again right after the answer)
 //   {"op": "hostname", "name": "box2"}  -> {"ok": true}
 //   {"op": "identity", "name": "box2", "ip": "172.30.0.21", "prefixLen": 28, "gateway": "172.30.0.17",
 //    "mac": "06:00:AC:1E:00:15", "time": 1760000000}
@@ -26,7 +28,8 @@
 // name of what it was cloned from. "growDisk" grows the APFS container holding / into the whole disk, after the
 // host grew the disk file (a size's disk, or a rescale): macOS never does it by itself. "volumes" names the volumes
 // the box has (kvbox #271), given after each boot: a new one is formatted, a grown one grown, each mounted
-// (kvbox-agent-volumes.swift). "poweroff" is a clean
+// (kvbox-agent-volumes.swift). "update" is how a box gets a newer agent than its image was built with
+// (kvbox-agent-update.swift); `kvbox-agent build` prints this program's build and exits. "poweroff" is a clean
 // shutdown: the framework's own stop request is the power button, whose dialog nobody answers on a headless VM.
 // Every other op of the Linux agent is refused as unknown, which the host reads as "this image cannot".
 //
@@ -170,7 +173,7 @@ var afterAnswer: (() -> Void)?
 func handle(_ req: [String: Any]) throws -> [String: Any] {
     switch req["op"] as? String {
     case "ping":
-        return ["ok": true, "name": hostname()]
+        return ["ok": true, "name": hostname(), "build": ownBuild]
     case "hostname":
         try setHostname(req["name"])
         log("now \(req["name"] as! String)")
@@ -192,6 +195,12 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         return ["ok": true, "diskTotalBytes": total]
     case "volumes":
         return ["ok": true, "volumes": try setUpVolumes(req["names"])]
+    case "update":
+        try takeUpdate(req)
+        log("a newer agent was put in place (build \(req["build"] as? String ?? "")); starting it")
+        // launchd keeps the agent alive: this one ends, the new one starts.
+        afterAnswer = { exit(0) }
+        return ["ok": true]
     case "poweroff":
         log("powering off for the host")
         afterAnswer = { _ = try? run("/sbin/shutdown", ["-h", "now"]) }
@@ -210,7 +219,8 @@ func readLine(_ fd: Int32) -> Data? {
     while read(fd, &byte, 1) == 1 {
         if byte == UInt8(ascii: "\n") { return line }
         line.append(byte)
-        if line.count > 1 << 20 { return nil }
+        // An update carries the agent itself, a few hundred KB in base64.
+        if line.count > 16 << 20 { return nil }
     }
     return line.isEmpty ? nil : line
 }
@@ -256,7 +266,13 @@ func listen() -> Int32 {
 @main
 enum KvboxAgent {
     static func main() {
+        // What an update runs before it puts a new agent in place, and what the host's installer may ask.
+        if CommandLine.arguments.dropFirst().first == "build" {
+            print(ownBuild)
+            exit(0)
+        }
         signal(SIGPIPE, SIG_IGN)
+        log("build \(ownBuild)")
         // A box never sleeps: nobody is at its screen, and a sleeping Mac drops its network and the host's channel.
         do { try run("/usr/bin/pmset", ["-a", "sleep", "0", "disksleep", "0", "displaysleep", "0"]) } catch { log("pmset: \(error)") }
         let server = listen()
