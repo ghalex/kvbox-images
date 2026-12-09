@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out=${1:-.}
-swiftc -O -target arm64-apple-macos14 -o "$out/kvbox-agent" kvbox-agent.swift
+swiftc -O -target arm64-apple-macos14 -o "$out/kvbox-agent" kvbox-agent.swift kvbox-agent-volumes.swift
 codesign --force --sign - "$out/kvbox-agent"
 swiftc -O -o "$out/kvbox-image" kvbox-image.swift kvbox-image-run.swift
 codesign --force --sign - --entitlements kvbox-image.entitlements "$out/kvbox-image"

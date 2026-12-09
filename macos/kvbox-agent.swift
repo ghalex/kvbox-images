@@ -14,13 +14,19 @@
 //                                           "diskTotalBytes": 137000000000, "diskUsedBytes": 59000000000,
 //                                           "uptimeSec": 5321}
 //   {"op": "growDisk"}                  -> {"ok": true, "diskTotalBytes": 274000000000}
+//   {"op": "volumes", "names": ["data"]}
+//                                       -> {"ok": true, "volumes": [{"name": "data", "mountPath": "/Volumes/data",
+//                                           "totalBytes": 10500000000, "formatted": false, "grown": false}]}
+//                                          (one that could not be made ready: {"name": "data", "error": "…"})
 //   {"op": "poweroff"}                  -> {"ok": true}   (the guest shuts down right after the answer)
 //
 // "identity" is what a box restored from its saved state gets (a wake): the clock, stopped when it was saved, is set
 // to the host's, and the name to the box's. The address and network card are the box's own already (vmnet reserves
 // the address for its card), so they are taken and left alone. "hostname" is a box's name, given at each boot: a box's disk is a clone of its image's, and a clone keeps the
 // name of what it was cloned from. "growDisk" grows the APFS container holding / into the whole disk, after the
-// host grew the disk file (a size's disk, or a rescale): macOS never does it by itself. "poweroff" is a clean
+// host grew the disk file (a size's disk, or a rescale): macOS never does it by itself. "volumes" names the volumes
+// the box has (kvbox #271), given after each boot: a new one is formatted, a grown one grown, each mounted
+// (kvbox-agent-volumes.swift). "poweroff" is a clean
 // shutdown: the framework's own stop request is the power button, whose dialog nobody answers on a headless VM.
 // Every other op of the Linux agent is refused as unknown, which the host reads as "this image cannot".
 //
@@ -183,6 +189,8 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         let total = try growDisk()
         log("disk grown to \(total) bytes")
         return ["ok": true, "diskTotalBytes": total]
+    case "volumes":
+        return ["ok": true, "volumes": try setUpVolumes(req["names"])]
     case "poweroff":
         log("powering off for the host")
         afterAnswer = { _ = try? run("/sbin/shutdown", ["-h", "now"]) }
@@ -244,13 +252,18 @@ func listen() -> Int32 {
     return fd
 }
 
-signal(SIGPIPE, SIG_IGN)
-// A box never sleeps: nobody is at its screen, and a sleeping Mac drops its network and the host's channel.
-do { try run("/usr/bin/pmset", ["-a", "sleep", "0", "disksleep", "0", "displaysleep", "0"]) } catch { log("pmset: \(error)") }
-let server = listen()
-log("listening on vsock port \(port)")
-while true {
-    let conn = accept(server, nil, nil)
-    if conn < 0 { usleep(100_000); continue }
-    Thread.detachNewThread { serve(conn) }
+@main
+enum KvboxAgent {
+    static func main() {
+        signal(SIGPIPE, SIG_IGN)
+        // A box never sleeps: nobody is at its screen, and a sleeping Mac drops its network and the host's channel.
+        do { try run("/usr/bin/pmset", ["-a", "sleep", "0", "disksleep", "0", "displaysleep", "0"]) } catch { log("pmset: \(error)") }
+        let server = listen()
+        log("listening on vsock port \(port)")
+        while true {
+            let conn = accept(server, nil, nil)
+            if conn < 0 { usleep(100_000); continue }
+            Thread.detachNewThread { serve(conn) }
+        }
+    }
 }
