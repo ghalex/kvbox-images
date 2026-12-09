@@ -153,7 +153,8 @@ func stats() -> [String: Any] {
 /// partition table still ends where the disk ended before the host grew it, so it is mended first (repairDisk asks
 /// y/N). The image has no recovery partition after the container (kvbox-image drop-recovery), or nothing could grow.
 func growDisk() throws -> UInt64 {
-    try run("/usr/sbin/diskutil", ["repairDisk", "disk0"], input: "y\n")
+    // The disk / is on, not disk0 by its place: a box with volumes has more disks (kvbox #271 F4).
+    try run("/usr/sbin/diskutil", ["repairDisk", bootDisk()], input: "y\n")
     let info = try run("/usr/sbin/diskutil", ["info", "-plist", "/"])
     guard let plist = try PropertyListSerialization.propertyList(from: Data(info.utf8), format: nil) as? [String: Any],
           let container = plist["APFSContainerReference"] as? String else {
