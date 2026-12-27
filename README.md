@@ -167,7 +167,7 @@ up, formatted ext4 on the host with the label `kv:<name>` (an ext4 label is 16 b
 `/mnt/<name>`, owned by the `kvbox` user; nothing is written to fstab, since
 which volumes a box has is the host's knowledge, sent as drives at every boot.
 
-The clock follows the host's (next base release): `chrony` reads it through KVM
+The clock follows the host's (base v0.20.0 and later): `chrony` reads it through KVM
 (`/dev/ptp0`) a few times a second and corrects the box's, so a box that stays up
 for weeks does not drift until SSH certificates look "not yet valid" to it. It uses
 no NTP server, because any network traffic counts as activity and would keep a box

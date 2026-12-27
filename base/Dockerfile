@@ -3,6 +3,11 @@
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
+# chrony's user gets a fixed id of its own. Left to the package it takes the next free one from 100 up and
+# moves every id after it: `postgres` in the postgres image went from 102 to 103, and the files of a
+# database made before belong to 102 (kvbox #288). A new package here that adds a user needs the same.
+RUN groupadd --system --gid 890 _chrony \
+    && useradd --system --uid 890 --gid _chrony --home-dir /var/lib/chrony --no-create-home --shell /usr/sbin/nologin _chrony
 RUN apt-get update && apt-get install -y --no-install-recommends \
       systemd systemd-sysv udev dbus \
       openssh-server sudo \

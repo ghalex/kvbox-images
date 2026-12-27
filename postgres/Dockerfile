@@ -16,6 +16,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends postgresql-comm
     && apt-get install -y --no-install-recommends "postgresql-$PG_MAJOR" "postgresql-$PG_MAJOR-pgvector" \
     && rm -rf /var/lib/apt/lists/* /usr/share/doc/postgresql* /usr/share/postgresql/*/man \
     && test "$(ls /usr/lib/postgresql)" = "$PG_MAJOR" && test -d "/var/lib/postgresql/$PG_MAJOR/main" \
+    # A database's files outlive its image (its volume, its box's disk, its backups) and belong to these ids:
+    # another one here and Postgres cannot start on them. When this fails, something in base/ took an id.
+    && test "$(id -u postgres):$(id -g postgres)" = 102:104 \
     # The role is never a superuser and pgvector does not ship as a trusted extension, so mark it
     # trusted here: then a database owner can CREATE EXTENSION vector itself (the install script
     # runs as the bootstrap superuser, as for any trusted extension). Refuse a control file that
