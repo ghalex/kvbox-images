@@ -167,6 +167,12 @@ up, formatted ext4 on the host with the label `kv:<name>` (an ext4 label is 16 b
 `/mnt/<name>`, owned by the `kvbox` user; nothing is written to fstab, since
 which volumes a box has is the host's knowledge, sent as drives at every boot.
 
+The clock follows the host's (next base release): `chrony` reads it through KVM
+(`/dev/ptp0`) a few times a second and corrects the box's, so a box that stays up
+for weeks does not drift until SSH certificates look "not yet valid" to it. It uses
+no NTP server, because any network traffic counts as activity and would keep a box
+from auto-hibernating. The host's own clock must be right.
+
 One image file also serves every box on a host: kvbox attaches it read-only
 as `/dev/vda` and gives each box its own small ext4 as `/dev/vdb`. The kernel
 starts `/sbin/overlay-init` (`init=/sbin/overlay-init kvbox.overlay=/dev/vdb`),

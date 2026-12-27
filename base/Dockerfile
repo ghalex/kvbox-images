@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl git \
       iproute2 iputils-ping \
       e2fsprogs \
+      chrony \
       less nano unzip \
       gnupg \
       nginx \
@@ -114,6 +115,8 @@ RUN chmod 0440 /etc/sudoers.d/kvbox \
     && sed -i 's/^AcceptEnv LANG LC_\*/#&/' /etc/ssh/sshd_config \
     && printf 'LANG=C.UTF-8\n' > /etc/default/locale \
     && systemctl enable ssh.service kvbox-init.service kvbox-agent.service kvbox-volumes.service \
+    # Keeps the clock on the host's (rootfs/etc/chrony/chrony.conf); timesyncd, masked below, needs the network.
+    && systemctl enable chrony.service \
     # Docker starts on the first `docker` command (socket activation), not at boot: keeps boot fast.
     && systemctl enable docker.socket && systemctl disable docker.service containerd.service \
     # Mask, don't disable: presets re-enable disabled units on first boot (seen in spike #4).
