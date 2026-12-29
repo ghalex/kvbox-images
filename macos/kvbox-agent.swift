@@ -11,6 +11,8 @@
 //                                       -> {"ok": true}
 //   {"op": "authorizedKeys", "lines": ["ssh-ed25519 AAAA… host", "cert-authority,… AAAA…"]}
 //                                       -> {"ok": true, "lines": 2}
+//   {"op": "resolver", "domain": "kvbox", "server": "172.30.0.17", "port": 10053}
+//                                       -> {"ok": true}   (names under .kvbox are asked of the host from then on)
 //   {"op": "stats"}                     -> {"ok": true, "load": [0.12, 0.08, 0.01], "cpus": 4,
 //                                           "memTotalMib": 8192, "memUsedMib": 2100,
 //                                           "diskTotalBytes": 137000000000, "diskUsedBytes": 59000000000,
@@ -28,7 +30,8 @@
 // name of what it was cloned from. "growDisk" grows the APFS container holding / into the whole disk, after the
 // host grew the disk file (a size's disk, or a rescale): macOS never does it by itself. "volumes" names the volumes
 // the box has (kvbox #271), given after each boot: a new one is formatted, a grown one grown, each mounted
-// (kvbox-agent-volumes.swift). "update" is how a box gets a newer agent than its image was built with
+// (kvbox-agent-volumes.swift). "resolver" names who answers `<name>.kvbox` (kvbox #273, kvbox-agent-resolver.swift).
+// "update" is how a box gets a newer agent than its image was built with
 // (kvbox-agent-update.swift); `kvbox-agent build` prints this program's build and exits. "poweroff" is a clean
 // shutdown: the framework's own stop request is the power button, whose dialog nobody answers on a headless VM.
 // Every other op of the Linux agent is refused as unknown, which the host reads as "this image cannot".
@@ -187,6 +190,9 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         let n = try setAuthorizedKeys(req["lines"])
         log("authorized_keys of \(sshUser) replaced (\(n) lines)")
         return ["ok": true, "lines": n]
+    case "resolver":
+        log(try setResolver(req))
+        return ["ok": true]
     case "stats":
         return stats()
     case "growDisk":

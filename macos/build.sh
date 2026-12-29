@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out=${1:-.}
-swiftc -O -target arm64-apple-macos14 -o "$out/kvbox-agent" kvbox-agent.swift kvbox-agent-volumes.swift kvbox-agent-update.swift
+swiftc -O -target arm64-apple-macos14 -o "$out/kvbox-agent" kvbox-agent.swift kvbox-agent-volumes.swift kvbox-agent-update.swift kvbox-agent-resolver.swift
 codesign --force --sign - "$out/kvbox-agent"
 # A host keeps the current agent to give it to boxes made from an older image (install-server.sh): nothing else is needed for that.
 if [ "${2:-}" = agent ]; then
