@@ -7,9 +7,11 @@
 #     password nobody knows, sudo without one, no SSH key (kvbox-agent writes the box's keys at each boot)
 #   - Remote Login on (sshd out of launchd's disabled list)
 #   - kvbox-agent as a root LaunchDaemon (only root may listen on vsock 52)
+#   - integrations (kvbox #274): kvbox-credential, git's helper and /etc/gitconfig, the gh and claude wrappers
+#     (rootfs/); the real gh and claude come with provision.sh
 # The VM has never booted here. It boots once after this, for provision.sh to install Xcode and Homebrew, which then
 # takes out the SSH host keys, logs and history of that boot: each box makes its own.
-#   sudo ./setup-disk.sh <vm dir> <dir holding kvbox-agent and kvbox-image>
+#   sudo ./setup-disk.sh <vm dir> <dir holding kvbox-agent, kvbox-credential and kvbox-image>
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "setup-disk.sh must run as root (sudo)" >&2; exit 1; }
 VM=$1
@@ -66,4 +68,13 @@ mkdir -p "$D/usr/local/sbin" "$D/Library/LaunchDaemons"
 install -o root -g wheel -m 755 "$TOOLS/kvbox-agent" "$D/usr/local/sbin/kvbox-agent"
 install -o root -g wheel -m 644 "$HERE/sh.kvbox.agent.plist" "$D/Library/LaunchDaemons/sh.kvbox.agent.plist"
 
-echo "Set up: setup done, user $USER_NAME (key only, sudo), Remote Login on, kvbox-agent installed"
+mkdir -p "$D/usr/local/bin" "$D/usr/local/lib/kvbox" "$D/private/etc/kvbox"
+chown root:wheel "$D/usr/local/bin" "$D/usr/local/lib" "$D/usr/local/lib/kvbox" "$D/private/etc/kvbox"
+chmod 755 "$D/usr/local/bin" "$D/usr/local/lib" "$D/usr/local/lib/kvbox" "$D/private/etc/kvbox"
+install -o root -g wheel -m 755 "$TOOLS/kvbox-credential" "$D/usr/local/bin/kvbox-credential"
+ln -sfn ../../bin/kvbox-credential "$D/usr/local/lib/kvbox/git-credential-kvbox"
+install -o root -g wheel -m 755 "$HERE/rootfs/usr/local/bin/gh" "$D/usr/local/bin/gh"
+install -o root -g wheel -m 755 "$HERE/rootfs/usr/local/bin/claude" "$D/usr/local/bin/claude"
+install -o root -g wheel -m 644 "$HERE/rootfs/etc/gitconfig" "$D/private/etc/gitconfig"
+
+echo "Set up: setup done, user $USER_NAME (key only, sudo), Remote Login on, kvbox-agent and the integrations installed"

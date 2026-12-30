@@ -9,6 +9,9 @@
 #   simulator  the iOS simulator runtime of this Xcode, downloaded from Apple
 #   homebrew   Homebrew in /opt/homebrew, on kvbox's PATH in every shell, with Xcode the developer directory
 #              again (Homebrew's installer adds the Command Line Tools and switches to them)
+#   integrations  gh (Homebrew's) and Claude Code (its own installer), behind the wrappers setup-disk.sh put in
+#              /usr/local/bin, which hand them the owner's connected accounts (kvbox #274); checks that the wrappers
+#              come first in every shell and that git asks kvbox's helper, and no keychain, for GitHub
 #   report     what went in, one name=value per line, for image.json
 #   clean      takes out what this boot left, so every box starts as a machine that never ran: see clean() below
 # Runs under macOS's bash 3.2.
@@ -79,6 +82,54 @@ homebrew() {
   "$BREW" --version >/dev/null
 }
 
+integrations() {
+  NONINTERACTIVE=1 "$BREW" install gh
+  local installer
+  installer=$(mktemp)
+  curl -fsSL --retry 3 -o "$installer" https://claude.ai/install.sh
+  /bin/bash "$installer"
+  rm -f "$installer"
+  # The wrappers win over Homebrew's gh and over ~/.local/bin/claude, which Claude Code updates in place: their
+  # folder goes first, ~/.local/bin last. After the line homebrew() wrote, and in .zshrc too, after anything an
+  # installer added there. -U: a folder is listed once, however many shells are inside each other.
+  local line='typeset -U path; path=(/usr/local/bin $path $HOME/.local/bin)' file
+  for file in .zshenv .zprofile .zshrc; do
+    grep -qsF "$line" "$HOME/$file" || echo "$line" >> "$HOME/$file"
+  done
+  "$BREW" list --versions gh
+  "$HOME/.local/bin/claude" --version
+  # It runs, and says that nobody answers it: this VM's host is not a kvbox-server.
+  local said
+  said=$(/usr/local/bin/kvbox-credential github) || true
+  [[ $said == *'"unavailable"'* ]] || { echo "kvbox-credential does not run here (it said '$said')" >&2; exit 1; }
+  wrapper_first gh
+  wrapper_first claude
+  kvbox_helper_alone github.com
+  kvbox_helper_alone gist.github.com
+}
+
+# The wrapper is what each kind of shell runs, started with the bare PATH sshd gives.
+wrapper_first() {
+  local how found
+  for how in "zsh -c" "zsh -lc" "zsh -ic" "zsh -lic" "bash -lc"; do
+    # $how is a shell and its flags, two words
+    found=$(env -i HOME="$HOME" USER=kvbox PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/$how "command -v $1" 2>/dev/null < /dev/null | tail -1) || true
+    [ "$found" = "/usr/local/bin/$1" ] || { echo "$how runs '$found' for $1, not kvbox's /usr/local/bin/$1" >&2; exit 1; }
+  done
+}
+
+# Apple's git reads /etc/gitconfig, and asks kvbox's helper alone: one more (Xcode's config names osxkeychain) would
+# be given the token to keep. Nobody answers the helper in this VM, so git tries every one it has.
+kvbox_helper_alone() {
+  local trace
+  trace=$(printf 'protocol=https\nhost=%s\n\n' "$1" | GIT_TRACE=1 GIT_TERMINAL_PROMPT=0 /usr/bin/git credential fill 2>&1) || true
+  if ! echo "$trace" | grep -q git-credential-kvbox || echo "$trace" | grep -q osxkeychain; then
+    echo "$trace" >&2
+    echo "git does not ask kvbox's credential helper alone for $1" >&2
+    exit 1
+  fi
+}
+
 report() {
   xcodebuild -version | awk '/^Xcode/ {print "xcode=" $2} /^Build version/ {print "xcodeBuild=" $3}'
   # "iOS 27.2 (27.2 - 24B8117) - com.apple…": the newest one listed
@@ -98,6 +149,11 @@ clean() {
   rm -rf "$HOME"/Library/Logs/* "$HOME"/Library/Preferences/ByHost/*
   rm -f "$HOME/.ssh/authorized_keys" "$HOME/.ssh/known_hosts" "$HOME/.zsh_history" "$HOME/.bash_history" "$HOME/.lesshst" "$HOME/.viminfo"
   rm -rf "$HOME/.zsh_sessions" "$HOME/.bash_sessions"
+  # What gh and Claude Code wrote about this machine when they were installed and asked their version (Claude Code
+  # keeps an id of its own in .claude.json). The program itself is in .local/share/claude and stays.
+  rm -f "$HOME"/.claude.json*
+  rm -rf "$HOME/.claude" "$HOME/.cache/claude" "$HOME/.local/state/claude" "$HOME"/Library/Caches/claude*
+  rm -rf "$HOME/.config/gh" "$HOME/.local/state/gh" "$HOME/.local/share/gh" "$HOME/.cache/gh"
   sudo /bin/bash -s <<'ROOT'
 set -u
 rm -rf /Library/Caches/com.apple.dt.Xcode /var/root/Library/Caches/com.apple.dt.Xcode /var/root/Library/Caches/com.apple.dt.xcodebuild
@@ -118,6 +174,6 @@ ROOT
 }
 
 case ${1:-} in
-  online | unpack | xcode | simulator | homebrew | report | clean) "$1" ;;
-  *) echo "usage: provision-guest.sh online|unpack|xcode|simulator|homebrew|report|clean" >&2; exit 2 ;;
+  online | unpack | xcode | simulator | homebrew | integrations | report | clean) "$1" ;;
+  *) echo "usage: provision-guest.sh online|unpack|xcode|simulator|homebrew|integrations|report|clean" >&2; exit 2 ;;
 esac

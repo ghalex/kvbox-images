@@ -4,8 +4,8 @@
 # Homebrew…"):
 #   1. installs macOS from Apple's restore image into a VM with a 128 GiB disk, and takes out its recovery partition
 #   2. sets it up for kvbox without booting it (setup-disk.sh, the one step that asks for sudo)
-#   3. boots it once and installs this Mac's Xcode, the iOS simulator runtime and Homebrew into it, then takes out
-#      what that boot left (provision.sh)
+#   3. boots it once and installs this Mac's Xcode, the iOS simulator runtime, Homebrew, gh and Claude Code
+#      into it, then takes out what that boot left (provision.sh)
 # The result is <images dir>/macos-<macOS version>-xcode<Xcode version>.vm/ (disk.img, aux.img, hardware-model,
 # image.json), the folder kvbox-server's vz driver takes as an image; it takes about 46 GB of this Mac's disk.
 # About 20 minutes on a fast line with the restore image at hand (17 GB of simulator runtime are downloaded in
@@ -92,7 +92,7 @@ xcode=$(plutil -extract xcode raw "$work/vm/image.json")
 dest=$OUT/macos-$macos-xcode$xcode.vm
 [ ! -e "$dest" ] || { echo "$dest exists already; remove it first to build it again" >&2; exit 1; }
 mv "$work/vm" "$dest"
-rm "$work/kvbox-agent" "$work/kvbox-image"
+rm "$work/kvbox-agent" "$work/kvbox-credential" "$work/kvbox-image"
 rmdir "$work"
 done_ok=1
 [ -z "$reused" ] || rm -f "$kept_ipsw"

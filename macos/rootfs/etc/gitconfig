@@ -1,0 +1,18 @@
+# System git config of a macOS kvbox box (kvbox issue #274). A user's own ~/.gitconfig wins over all of it.
+# Read by Apple's git (/usr/bin/git, Xcode's), after Xcode's own config; a Homebrew git reads
+# /opt/homebrew/etc/gitconfig instead.
+#
+# The helper hands git the box owner's connected GitHub account, when GitHub is turned on for this
+# box (kvbox vm set <box> --integration github); otherwise it stays silent and git behaves as usual.
+# The empty helper first drops Xcode's osxkeychain for these two hosts: git gives a login that worked
+# to every helper to keep, and the token must not be kept in the box.
+[credential "https://github.com"]
+	helper =
+	helper = /usr/local/lib/kvbox/git-credential-kvbox
+[credential "https://gist.github.com"]
+	helper =
+	helper = /usr/local/lib/kvbox/git-credential-kvbox
+# Written by kvbox-agent only while GitHub is on for the box, removed when it is turned off: SSH-style
+# GitHub URLs go over HTTPS, and who commits is the connected account. A missing file is skipped.
+[include]
+	path = /etc/kvbox/gitconfig

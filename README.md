@@ -17,7 +17,7 @@ published as GitHub releases of this repo and downloaded by kvbox's
 | `android/` | `android-vX.Y.Z` | Everything in `base` plus Java 17, Maven, the Android SDK's command-line tools, platform-tools (adb) and build-tools, Appium with the UiAutomator2 driver; Android itself runs as a [Redroid](https://github.com/remote-android/redroid-doc) container started at boot. Boots the android kernel (see [The android image](#the-android-image)) |
 | `kernel/` | `kernel-vX.Y.Z-N` | Linux 6.1 LTS (`X.Y.Z`) with Firecracker's CI config plus `kernel/kvbox.config`; `N` is the recipe revision |
 | `kernel-android/` | `kernel-android-vX.Y.Z-N` | The same kernel plus `kernel/android.config` (binder); booted only by boxes of an image that asks for it |
-| `macos/` | none: each Mac host builds its own | macOS for a Mac host's boxes (Apple's Virtualization.framework, not Firecracker): sshd (key-only), user `kvbox` with passwordless sudo, Xcode with its licence accepted, the iOS simulator runtime, Homebrew (see [The macOS image](#the-macos-image)) |
+| `macos/` | none: each Mac host builds its own | macOS for a Mac host's boxes (Apple's Virtualization.framework, not Firecracker): sshd (key-only), user `kvbox` with passwordless sudo, Xcode with its licence accepted, the iOS simulator runtime, Homebrew, `gh` and Claude Code (see [The macOS image](#the-macos-image)) |
 
 ## Integrations
 
@@ -54,6 +54,9 @@ v0.17.0:
   untouched, so a login inside the box works too. While Claude Code is on,
   kvbox-agent marks `~/.claude.json` as onboarded so the first start goes
   straight in.
+
+A macOS box (kvbox issue #274) has the same, under the same path names, from
+`macos/`; what differs there is in [The macOS image](#the-macos-image).
 
 GitHub is github.com only. The host side is the kvbox-server release after 0.6.12; under an older
 one every answer is `unavailable` and the box behaves as it did before.
@@ -715,19 +718,20 @@ simulator runtime are downloaded) plus the restore image's 19 GB download:
    disk can grow.
 2. `setup-disk.sh`, the one step that asks for sudo, writes first setup onto
    the disk without booting it: the user `kvbox` (sudo without a password, no
-   password anyone knows), Remote Login on, and `kvbox-agent` as a
-   LaunchDaemon.
+   password anyone knows), Remote Login on, `kvbox-agent` as a
+   LaunchDaemon, and the box's side of the integrations.
 3. `provision.sh` boots the VM once, with no window, and reaches it as kvbox
    reaches a box: the agent is given an SSH key made for the build. It copies
    the Mac's Xcode to `/Applications/Xcode.app` (with
    `/Applications/Xcode_<version>.app` linked to it), accepts its licence,
    installs its first-launch components and the iOS simulator runtime
    (`xcodebuild -downloadPlatform iOS`), and installs Homebrew in
-   `/opt/homebrew`, on `kvbox`'s PATH in every shell. `xcode-select -p` is
+   `/opt/homebrew`, on `kvbox`'s PATH in every shell, then `gh` (Homebrew's)
+   and Claude Code (its own installer, in `~/.local/bin`). `xcode-select -p` is
    Xcode's. Then it takes out what the boot left (the build's key, the SSH
    host keys, the names and network settings macOS gave the VM, logs,
    histories, the installers' downloads) and powers the VM off. The VM needs
-   the internet for the simulator runtime and Homebrew; the step says so when
+   the internet for the simulator runtime, Homebrew, `gh` and Claude Code; the step says so when
    it has none.
 
 The result is `<images dir>/macos-<macOS version>-xcode<Xcode version>.vm/`:
@@ -751,7 +755,27 @@ card of its own, so it takes room only for what it changes.
 `kvbox-agent` (`macos/kvbox-agent.swift`) is the host's channel into a box, on
 vsock port 52 with the protocol of the Linux agent: at each boot it is told
 the box's name and its `authorized_keys` lines, and it answers `stats`,
-`growDisk` and `poweroff`.
+`growDisk` and `poweroff`. It takes `integrations` as the Linux agent does,
+with the same files and the same answer.
+
+[Integrations](#integrations) in a macOS box, where they differ from Linux:
+
+- `kvbox-credential` (`macos/kvbox-credential.swift`) is a compiled program,
+  and git's helper is a link to it.
+- `/etc/gitconfig` is read by Apple's git (`/usr/bin/git`, Xcode's), after
+  Xcode's own config, which names the keychain as a credential helper. It drops
+  that helper for `github.com` and `gist.github.com`: git gives a login that
+  worked to every helper to keep, and the token is not to be kept in the box. A
+  git installed with Homebrew reads `/opt/homebrew/etc/gitconfig` instead, so it
+  knows nothing of the integration.
+- The `gh` and `claude` wrappers are in `/usr/local/bin`, which `.zshenv`,
+  `.zprofile` and `.zshrc` of the user `kvbox` put first on PATH, ahead of
+  Homebrew (whose `gh` the wrapper runs), and `~/.local/bin` (the real
+  `claude`) last. `brew upgrade gh` and Claude Code's self-updates replace only
+  the real ones.
+
+The build stops when a wrapper is not the first `gh` or `claude` in some shell,
+or when git would ask another helper for GitHub.
 
 ## Build
 

@@ -13,6 +13,8 @@
 //                                       -> {"ok": true, "lines": 2}
 //   {"op": "resolver", "domain": "kvbox", "server": "172.30.0.17", "port": 10053}
 //                                       -> {"ok": true}   (names under .kvbox are asked of the host from then on)
+//   {"op": "integrations", "list": ["github"], "identity": {"name": "Ada", "email": "ada@example.com"}}
+//                                       -> {"ok": true, "list": 1, "known": ["github", "claude"]}
 //   {"op": "stats"}                     -> {"ok": true, "load": [0.12, 0.08, 0.01], "cpus": 4,
 //                                           "memTotalMib": 8192, "memUsedMib": 2100,
 //                                           "diskTotalBytes": 137000000000, "diskUsedBytes": 59000000000,
@@ -31,6 +33,7 @@
 // host grew the disk file (a size's disk, or a rescale): macOS never does it by itself. "volumes" names the volumes
 // the box has (kvbox #271), given after each boot: a new one is formatted, a grown one grown, each mounted
 // (kvbox-agent-volumes.swift). "resolver" names who answers `<name>.kvbox` (kvbox #273, kvbox-agent-resolver.swift).
+// "integrations" is the list of accounts turned on for the box (kvbox #274, kvbox-agent-integrations.swift).
 // "update" is how a box gets a newer agent than its image was built with
 // (kvbox-agent-update.swift); `kvbox-agent build` prints this program's build and exits. "poweroff" is a clean
 // shutdown: the framework's own stop request is the power button, whose dialog nobody answers on a headless VM.
@@ -193,6 +196,10 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     case "resolver":
         log(try setResolver(req))
         return ["ok": true]
+    case "integrations":
+        let on = try setIntegrations(req)
+        log("integrations: \(on.isEmpty ? "none" : on.joined(separator: ", "))")
+        return ["ok": true, "list": on.count, "known": knownIntegrations]
     case "stats":
         return stats()
     case "growDisk":

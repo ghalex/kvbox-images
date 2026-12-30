@@ -2,7 +2,7 @@
 # The step of make-image.sh after the root one (kvbox #266, decision "The macOS base image carries Xcode and
 # Homebrew…"): boots the image's VM once on this Mac, with no window and no sudo, and installs into it what every
 # box then has from its first second: this Mac's Xcode (copied, never downloaded), its licence accepted and its
-# first-launch components, the iOS simulator runtime, Homebrew. Then it takes out what that boot left
+# first-launch components, the iOS simulator runtime, Homebrew, gh and Claude Code. Then it takes out what that boot left
 # (provision-guest.sh clean), powers the VM off and writes what went in into the image's image.json.
 #   ./provision.sh <work dir> <Xcode.app of this Mac>
 #       <work dir> holds vm/ (set up by setup-disk.sh) and kvbox-image (build.sh)
@@ -124,6 +124,10 @@ doing="installing Homebrew"
 echo "Installing Homebrew, with the Command Line Tools it asks for (about 2 minutes)"
 step homebrew
 
+doing="installing gh and Claude Code, and checking that they and git ask kvbox for their logins"
+echo "Installing gh and Claude Code (about a minute)"
+step integrations
+
 doing="reading what was installed"
 facts=$(guest '/tmp/kvbox-provision.sh report' < /dev/null 2>> "$LOG")
 fact() { echo "$facts" | awk -F= -v k="$1" '$1 == k {print $2}'; }
@@ -143,4 +147,4 @@ wait_for_end || { echo "the VM did not power off within 2 minutes" >&2; exit 1; 
 wait "$vm_pid" || { echo "the VM did not end cleanly" >&2; vm_pid=""; exit 1; }
 vm_pid=""
 rm -f "$LOG"
-echo "Installed: Xcode $(fact xcode) ($(fact xcodeBuild)), the iOS $(fact iosSimulator) simulator, Homebrew $(fact homebrew)"
+echo "Installed: Xcode $(fact xcode) ($(fact xcodeBuild)), the iOS $(fact iosSimulator) simulator, Homebrew $(fact homebrew), gh, Claude Code"

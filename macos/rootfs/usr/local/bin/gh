@@ -1,0 +1,19 @@
+#!/bin/sh
+# gh, with the box owner's connected GitHub account (kvbox issue #274). Ahead of the real gh, Homebrew's,
+# on PATH (provision-guest.sh integrations), so `brew upgrade gh` never replaces it.
+# With no GH_TOKEN or GITHUB_TOKEN set and GitHub turned on for this box, the real gh runs with the
+# token the host hands out (kvbox-credential; nothing is stored in the box). In every other case it
+# runs untouched, so `gh auth login` inside a box works as anywhere.
+real=/opt/homebrew/bin/gh
+if [ ! -x "$real" ]; then
+  echo "gh: not installed ($real); reinstall it with: brew install gh" >&2
+  exit 127
+fi
+if [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${GH_ENTERPRISE_TOKEN:-}" ]; then
+  token="$(/usr/local/bin/kvbox-credential --token github 2>/dev/null)" || token=""
+  if [ -n "$token" ]; then
+    GH_TOKEN="$token"
+    export GH_TOKEN
+  fi
+fi
+exec "$real" "$@"
